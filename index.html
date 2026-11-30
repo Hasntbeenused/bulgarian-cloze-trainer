@@ -1245,6 +1245,7 @@ function fmt(iso){
 
 const LS_HINTS = "bg_card_hints_v1";
 const LS_HIDE_ENGLISH = "bg_hide_english_v1";
+const LS_NO_TYPING_HELP = "bg_no_typing_help_v1";
 const LS_ALWAYS_HINT = "bg_always_hint_v1";
 const smallButton = "px-3 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-sm";
 
@@ -1297,9 +1298,11 @@ function App(){
 
   const [settingsOpen,setSettingsOpen] = useState(false);
   const [hideEnglish,setHideEnglish] = useState(()=>localStorage.getItem(LS_HIDE_ENGLISH) === "1");
+  const [noTypingHelp,setNoTypingHelp] = useState(()=>localStorage.getItem(LS_NO_TYPING_HELP) === "1");
   const [alwaysHint,setAlwaysHint] = useState(()=>localStorage.getItem(LS_ALWAYS_HINT) === "1");
   const [hints,setHints] = useState(()=>safeParseJSON(localStorage.getItem(LS_HINTS), {}) || {});
   useEffect(()=>localStorage.setItem(LS_HIDE_ENGLISH, hideEnglish ? "1" : "0"),[hideEnglish]);
+  useEffect(()=>localStorage.setItem(LS_NO_TYPING_HELP, noTypingHelp ? "1" : "0"),[noTypingHelp]);
   useEffect(()=>localStorage.setItem(LS_ALWAYS_HINT, alwaysHint ? "1" : "0"),[alwaysHint]);
   useEffect(()=>localStorage.setItem(LS_HINTS, JSON.stringify(hints)),[hints]);
 
@@ -1518,12 +1521,7 @@ function App(){
   return (
     <div className="max-w-xl mx-auto p-6 text-slate-900 dark:text-slate-100">
       <header className="flex justify-between items-start gap-3 mb-4">
-        <div>
-          <h1 className="text-2xl font-semibold">Bulgarian Trainer</h1>
-          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            New items are introduced in CSV order (most common first).
-          </div>
-        </div>
+        <h1 className="text-2xl font-semibold">Bulgarian Trainer</h1>
         <button type="button" className={smallButton} aria-expanded={settingsOpen}
           aria-controls="settings" onClick={()=>setSettingsOpen(!settingsOpen)}>Settings</button>
       </header>
@@ -1533,6 +1531,7 @@ function App(){
         <div className="grid gap-3 text-sm mb-4">
           <label><input type="checkbox" checked={hideEnglish} onChange={e=>setHideEnglish(e.target.checked)} /> Hide English until I reveal the answer</label>
           <label><input type="checkbox" checked={alwaysHint} onChange={e=>setAlwaysHint(e.target.checked)} /> Always show my hints</label>
+          <label><input type="checkbox" checked={noTypingHelp} onChange={e=>setNoTypingHelp(e.target.checked)} /> Turn off keyboard suggestions and spelling help for answers</label>
           <label><input type="checkbox" checked={dark} onChange={e=>setDark(e.target.checked)} /> Dark mode</label>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -1553,14 +1552,15 @@ function App(){
           className="px-3 py-2 rounded-xl bg-rose-100 hover:bg-rose-200 dark:bg-rose-900/40 dark:hover:bg-rose-900/60 text-sm"
           type="button">Reset EVERYTHING</button>
         </div>
+        <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+          New items are introduced in CSV order (most common first).
+          {items.length === 0 && " The CSV block is empty or not in the expected format."}
+        </p>
       </section>
 
       {items.length === 0 ? (
         <div className="rounded-2xl bg-white dark:bg-slate-900 shadow-sm ring-1 ring-slate-200 dark:ring-slate-800 p-6">
           <div className="font-semibold">No items loaded.</div>
-          <div className="text-sm text-slate-600 dark:text-slate-300 mt-2">
-            This means the CSV block is empty or not in the expected format.
-          </div>
         </div>
       ) : phase === "done" || !item ? (
         <div className="rounded-2xl bg-white dark:bg-slate-900 shadow-sm ring-1 ring-slate-200 dark:ring-slate-800 p-6">
@@ -1583,6 +1583,11 @@ function App(){
           <form onSubmit={submit} className="mt-6 space-y-3">
             <input
               className="w-full px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-slate-400"
+              type="text"
+              autoCorrect={noTypingHelp ? "off" : undefined}
+              autoComplete={noTypingHelp ? "off" : undefined}
+              autoCapitalize={noTypingHelp ? "none" : undefined}
+              spellCheck={noTypingHelp ? false : undefined}
               value={input}
               onChange={e=>setInput(e.target.value)}
               placeholder="Type the missing word (optional)…"

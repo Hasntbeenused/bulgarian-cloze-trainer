@@ -5,6 +5,7 @@
   <title>Bulgarian Missing-Word Trainer</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: "class" };</script>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -1242,6 +1243,44 @@ function fmt(iso){
   return new Date(iso).toLocaleString();
 }
 
+const LS_HINTS = "bg_card_hints_v1";
+const LS_HIDE_ENGLISH = "bg_hide_english_v1";
+const LS_ALWAYS_HINT = "bg_always_hint_v1";
+const smallButton = "px-3 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-sm";
+
+function CardHint({hint, alwaysShow, onSave}){
+  const [shown,setShown] = useState(false);
+  const [editing,setEditing] = useState(false);
+  const [draft,setDraft] = useState("");
+  if(editing) return (
+    <form className="mt-4 space-y-2" onSubmit={e=>{
+      e.preventDefault();
+      onSave(draft.trim());
+      setEditing(false);
+    }}>
+      <label className="block text-sm" htmlFor="card-hint">Your hint for this card</label>
+      <textarea id="card-hint" className="w-full rounded-xl border p-2 dark:bg-slate-950"
+        value={draft} onChange={e=>setDraft(e.target.value)} autoFocus />
+      <div className="flex gap-2">
+        <button className={smallButton} type="submit">Save hint</button>
+        <button className={smallButton} type="button" onClick={()=>setEditing(false)}>Cancel</button>
+      </div>
+    </form>
+  );
+  return (
+    <div className="mt-4 space-y-2">
+      {hint && (alwaysShow || shown) && <p className="whitespace-pre-wrap break-words"><strong>Hint</strong> · {hint}</p>}
+      <div className="flex gap-2">
+        {hint && !alwaysShow && <button className={smallButton} type="button" aria-expanded={shown}
+          onClick={()=>setShown(!shown)}>{shown ? "Hide hint" : "Show hint"}</button>}
+        <button className={smallButton} type="button" onClick={()=>{setDraft(hint); setEditing(true);}}>
+          {hint ? "Edit hint" : "Add hint"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /* ================= APP ================= */
 function App(){
   const items = useMemo(()=>parseCSV(CSV),[]);
@@ -1255,6 +1294,23 @@ function App(){
   const [phase,setPhase]     = useState("answer"); // answer | review | done
   const [input,setInput]     = useState("");
   const [typed,setTyped]     = useState("");
+
+  const [settingsOpen,setSettingsOpen] = useState(false);
+  const [hideEnglish,setHideEnglish] = useState(()=>localStorage.getItem(LS_HIDE_ENGLISH) === "1");
+  const [alwaysHint,setAlwaysHint] = useState(()=>localStorage.getItem(LS_ALWAYS_HINT) === "1");
+  const [hints,setHints] = useState(()=>safeParseJSON(localStorage.getItem(LS_HINTS), {}) || {});
+  useEffect(()=>localStorage.setItem(LS_HIDE_ENGLISH, hideEnglish ? "1" : "0"),[hideEnglish]);
+  useEffect(()=>localStorage.setItem(LS_ALWAYS_HINT, alwaysHint ? "1" : "0"),[alwaysHint]);
+  useEffect(()=>localStorage.setItem(LS_HINTS, JSON.stringify(hints)),[hints]);
+
+  function saveHint(value){
+    setHints(previous=>{
+      const updated = {...previous};
+      if(value) updated[current] = value;
+      else delete updated[current];
+      return updated;
+    });
+  }
 
   const [dark,setDark] = useState(()=> {
     const saved = localStorage.getItem(LS_DARK);
@@ -1335,8 +1391,7 @@ function App(){
 
   useEffect(()=>{
     function onKey(e){
-      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
-      if(tag === "input") return;
+      if(settingsOpen || e.target.closest?.("input, textarea, button, label")) return;
 
       if(phase === "answer"){
         if(e.key === "Enter" || e.key === "Backspace"){
@@ -1351,7 +1406,7 @@ function App(){
     }
     window.addEventListener("keydown", onKey);
     return ()=>window.removeEventListener("keydown", onKey);
-  },[phase, current, input]);
+  },[phase, current, input, settingsOpen]);
 
   function reveal(){
     setTyped(input.trim());
@@ -1405,11 +1460,12 @@ function App(){
 
   function resetEverything(){
     const ok = window.confirm(
-      "Reset EVERYTHING?\n\nThis will delete:\n- all SRS progress (steps + due dates)\n- today's stats (new seen, reviews, right/wrong)\n- current session retry list\n\nDark mode setting will stay.\n"
+      "Reset EVERYTHING?\n\nThis will delete:\n- all SRS progress (steps + due dates)\n- today's stats (new seen, reviews, right/wrong)\n- current session retry list\n- all personal card hints\n\nDisplay settings will stay.\n"
     );
     if(!ok) return;
     localStorage.removeItem(LS_P);
     localStorage.removeItem(LS_D);
+    setHints({});
     setProgress({});
     setDaily(freshDaily());
     setRetry([]);
@@ -1420,7 +1476,7 @@ function App(){
   }
 
   function exportProgress(){
-    const payload = { exportedAt: new Date().toISOString(), progress, daily };
+    const payload = { exportedAt: new Date().toISOString(), progress, daily, hints };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -1436,6 +1492,11 @@ function App(){
       try{
         const data = JSON.parse(r.result);
         if(data && typeof data === "object"){
+          if(data.progress && data.hints && typeof data.hints === "object" && !Array.isArray(data.hints)){
+            setHints(Object.fromEntries(Object.entries(data.hints).filter(([id,hint])=>
+              Object.hasOwn(byId,id) && typeof hint === "string" && hint.trim()
+            )));
+          }
           if(data.progress) setProgress(data.progress);
           if(data.daily) setDaily(data.daily);
           if(!data.progress) setProgress(data);
@@ -1461,23 +1522,25 @@ function App(){
             New items are introduced in CSV order (most common first).
           </div>
         </div>
-        <button
-          onClick={()=>setDark(d=>!d)}
-          className="px-3 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-sm"
-          type="button"
-        >
-          {dark ? "☀️ Light" : "🌙 Dark"}
-        </button>
+        <button type="button" className={smallButton} aria-expanded={settingsOpen}
+          aria-controls="settings" onClick={()=>setSettingsOpen(!settingsOpen)}>Settings</button>
       </header>
 
-      <div className="flex flex-wrap gap-2 mb-4">
+      <section id="settings" hidden={!settingsOpen} aria-label="Settings"
+        className="mb-4 rounded-2xl bg-white dark:bg-slate-900 p-4 shadow-sm">
+        <div className="grid gap-3 text-sm mb-4">
+          <label><input type="checkbox" checked={hideEnglish} onChange={e=>setHideEnglish(e.target.checked)} /> Hide English until I reveal the answer</label>
+          <label><input type="checkbox" checked={alwaysHint} onChange={e=>setAlwaysHint(e.target.checked)} /> Always show my hints</label>
+          <label><input type="checkbox" checked={dark} onChange={e=>setDark(e.target.checked)} /> Dark mode</label>
+        </div>
+        <div className="flex flex-wrap gap-2">
         <button onClick={exportProgress}
           className="px-3 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-sm"
           type="button">Export</button>
 
-        <label className="px-3 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-sm cursor-pointer">
+        <label className="px-3 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-sm cursor-pointer focus-within:ring-2">
           Import
-          <input type="file" className="hidden" accept="application/json" onChange={importProgress} />
+          <input type="file" className="sr-only" accept="application/json" onChange={importProgress} />
         </label>
 
         <button onClick={restartSession}
@@ -1487,7 +1550,8 @@ function App(){
         <button onClick={resetEverything}
           className="px-3 py-2 rounded-xl bg-rose-100 hover:bg-rose-200 dark:bg-rose-900/40 dark:hover:bg-rose-900/60 text-sm"
           type="button">Reset EVERYTHING</button>
-      </div>
+        </div>
+      </section>
 
       {items.length === 0 ? (
         <div className="rounded-2xl bg-white dark:bg-slate-900 shadow-sm ring-1 ring-slate-200 dark:ring-slate-800 p-6">
@@ -1508,10 +1572,11 @@ function App(){
           <div className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">Bulgarian</div>
           <div className="text-xl mt-2">{item.prompt}</div>
 
-          <div className="mt-4">
+          {!hideEnglish && <div className="mt-4">
             <div className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">English</div>
             <div className="italic text-slate-600 dark:text-slate-300 mt-1">{item.eng}</div>
-          </div>
+          </div>}
+          <CardHint key={"answer-"+current} hint={hints[current] || ""} alwaysShow={alwaysHint} onSave={saveHint} />
 
           <form onSubmit={submit} className="mt-6 space-y-3">
             <input
@@ -1536,10 +1601,8 @@ function App(){
         <div className="rounded-2xl bg-white dark:bg-slate-900 shadow-sm ring-1 ring-slate-200 dark:ring-slate-800 p-6 space-y-4">
           <div className="text-xl">{item.full}</div>
 
-<div className="italic text-slate-600 dark:text-slate-300 mt-2">
-  {item.eng}
-</div>
-
+          <div className="italic text-slate-600 dark:text-slate-300 mt-2">{item.eng}</div>
+          <CardHint key={"review-"+current} hint={hints[current] || ""} alwaysShow={alwaysHint} onSave={saveHint} />
 
           <div className="rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-4">
             <div>You typed: <span className="font-semibold">{typed || "— nothing —"}</span></div>
